@@ -9,10 +9,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Extract zip and fetch submodules
+      - name: Extract zips and fetch submodules
         run: |
-          unzip -q tf15-client*.zip -d src
-          cd src/tf15-client*
+          mkdir -p src; n=0
+          while z=$(find . -iname '*.zip' -print -quit); [ -n "$z" ]; do
+            n=$((n+1)); unzip -qo "$z" -d "src/$n"; mv "$z" "$z.done"
+          done
+          f=$(find . -name CMakeLists.txt -exec grep -l 'project(tf15-client)' {} + | head -n1)
+          if [ -z "$f" ]; then
+            echo "::error::tf15-client source not found. Upload tf15-client-master.zip to the repo."
+            find . -maxdepth 3 -not -path './.git*'
+            exit 1
+          fi
+          cd "$(dirname "$f")"
           get() {
             rm -rf "3rdparty/$1"
             git init -q "3rdparty/$1"
@@ -29,11 +38,15 @@ jobs:
           distribution: temurin
       - uses: android-actions/setup-android@v4
       - name: Build APK
-        run: cd "$SRC/android" && bash gradlew assembleGitDebug
+        run: |
+          cd "$SRC/android"
+          bash gradlew assembleGitDebug
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/git/debug/*.apk "$GITHUB_WORKSPACE/out/"
       - uses: actions/upload-artifact@v7
         with:
           name: TFC-Android
-          path: src/tf15-client*/android/app/build/outputs/apk/git/debug/*.apk
+          path: out/*.apk
           if-no-files-found: error
 
   foxbot:
@@ -41,17 +54,27 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-      - name: Extract zip
-        run: unzip -q foxbot*.zip -d src
-      - name: Build
+      - name: Extract zips and build
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib
-          cd src/foxbot*
+          mkdir -p src; n=0
+          while z=$(find . -iname '*.zip' -print -quit); [ -n "$z" ]; do
+            n=$((n+1)); unzip -qo "$z" -d "src/$n"; mv "$z" "$z.done"
+          done
+          f=$(find . -name bot_job_think.cpp -print -quit)
+          if [ -z "$f" ]; then
+            echo "::error::Foxbot source not found. Upload foxbot-master.zip to the repo."
+            find . -maxdepth 3 -not -path './.git*'
+            exit 1
+          fi
+          cd "$(dirname "$f")"
           mkdir -p addons/foxbot/bin
           make -j"$(nproc)"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp foxbot.so "$GITHUB_WORKSPACE/out/"
       - uses: actions/upload-artifact@v7
         with:
           name: Foxbot-linux-x86
-          path: src/foxbot*/foxbot.so
+          path: out/foxbot.so
           if-no-files-found: error
