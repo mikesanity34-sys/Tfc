@@ -1,0 +1,57 @@
+name: Build TFC
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: TFC Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Extract zip and fetch submodules
+        run: |
+          unzip -q tf15-client*.zip -d src
+          cd src/tf15-client*
+          get() {
+            rm -rf "3rdparty/$1"
+            git init -q "3rdparty/$1"
+            git -C "3rdparty/$1" fetch -q --depth 1 "$2" "$3"
+            git -C "3rdparty/$1" checkout -q FETCH_HEAD
+            git -C "3rdparty/$1" submodule update -q --init --recursive
+          }
+          get particleman https://github.com/Velaron/particleman 0cbdd1ae1aa78d51fc8733308ac6de7abbf5544d
+          get freevgui https://github.com/FWGS/freevgui 410c35cd7ed4271ebc0b49ddb5351a248447c319
+          echo "SRC=$PWD" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: temurin
+      - uses: android-actions/setup-android@v4
+      - name: Build APK
+        run: cd "$SRC/android" && bash gradlew assembleGitDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TFC-Android
+          path: src/tf15-client*/android/app/build/outputs/apk/git/debug/*.apk
+          if-no-files-found: error
+
+  foxbot:
+    name: Foxbot (32-bit Linux, for PC host)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Extract zip
+        run: unzip -q foxbot*.zip -d src
+      - name: Build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib g++-multilib
+          cd src/foxbot*
+          mkdir -p addons/foxbot/bin
+          make -j"$(nproc)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Foxbot-linux-x86
+          path: src/foxbot*/foxbot.so
+          if-no-files-found: error
